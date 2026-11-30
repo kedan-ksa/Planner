@@ -10,6 +10,7 @@ import { visibleDepartmentIds } from "@/lib/department-scope";
 import { kpiAchievement } from "@/lib/progress";
 import { recalculateAxisProgress, recalculateObjectiveProgress } from "@/lib/strategy-progress";
 import { canRecordKpiValue } from "@/lib/kpi-access";
+import { assertKpiTargetMatchesValue } from "@/lib/kpi-target-access";
 
 const id = z.string().min(1).max(128);
 const optionalId = id.or(z.literal(""));
@@ -172,8 +173,9 @@ export async function recordKpiValue(formData: FormData) {
   if (!canRecordKpiValue(user.role, user.id, kpi.ownerId)) throw new Error("FORBIDDEN");
   const department = await db.department.findFirst({ where: { id: kpi.departmentId, organizationId: user.organizationId! }, select: { id: true } });
   if (!department) throw new Error("FORBIDDEN");
-  if (data.periodId) await db.reportingPeriod.findUniqueOrThrow({ where: { id: data.periodId } });
+  const period = data.periodId ? await db.reportingPeriod.findUniqueOrThrow({ where: { id: data.periodId }, select: { year: true } }) : null;
   const target = data.targetId ? await db.kPITarget.findFirstOrThrow({ where: { id: data.targetId, kpiId: kpi.id } }) : null;
+  if (target) assertKpiTargetMatchesValue({ kpiDepartmentId: kpi.departmentId, targetDepartmentId: target.departmentId, targetYear: target.year, periodYear: period?.year ?? null });
   const achievement = kpiAchievement(data.value, Number(target?.targetValue ?? kpi.target), Number(target?.baseline ?? kpi.baseline ?? 0), kpi.direction);
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "KPI" WHERE "id" = ${kpi.id} FOR UPDATE`;
