@@ -20,7 +20,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
   const connection = account ? await db.plannerConnection.findUnique({ where: { organizationId_microsoftUserId: { organizationId: user.organizationId!, microsoftUserId: account.providerAccountId } } }) : null;
   const connections = isAdmin ? await db.plannerConnection.findMany({ where: { organizationId: user.organizationId! }, orderBy: { lastSyncAt: "desc" } }) : connection ? [connection] : [];
   const catalog = connections.length ? await db.plannerPlanMapping.findMany({ where: { connectionId: { in: connections.map((item) => item.id) } }, orderBy: { planTitle: "asc" } }) : [];
-  const initiatives = isAdmin ? await db.initiative.findMany({ select: { id: true, title: true }, orderBy: { title: "asc" } }) : [];
+  const initiatives = isAdmin ? await db.initiative.findMany({ where: { department: { organizationId: user.organizationId! } }, select: { id: true, title: true }, orderBy: { title: "asc" } }) : [];
   const ownerAccounts = connections.length ? await db.account.findMany({ where: { provider: "microsoft-entra-id", providerAccountId: { in: connections.map((item) => item.microsoftUserId) } }, select: { providerAccountId: true, userId: true } }) : [];
   const ownerUsers = ownerAccounts.length ? await db.user.findMany({ where: { id: { in: ownerAccounts.map((item) => item.userId) } }, select: { id: true, name: true, email: true } }) : [];
   const userById = new Map(ownerUsers.map((item) => [item.id, item]));

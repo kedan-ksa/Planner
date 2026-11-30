@@ -24,6 +24,8 @@ const mappingSchema = z.object({ externalPlanId: z.string().min(1), planTitle: z
 export async function savePlanMapping(formData: FormData) {
   const user = await requireAction("configure");
   const data = mappingSchema.parse(Object.fromEntries(formData));
+  const initiative = await db.initiative.findFirst({ where: { id: data.initiativeId, department: { organizationId: user.organizationId! } }, select: { id: true } });
+  if (!initiative) throw new Error("INITIATIVE_NOT_FOUND");
   const account = await db.account.findFirstOrThrow({ where: { userId: user.id, provider: "microsoft-entra-id" } });
   const connection = await db.plannerConnection.findUniqueOrThrow({ where: { organizationId_microsoftUserId: { organizationId: user.organizationId!, microsoftUserId: account.providerAccountId } } });
   await db.plannerPlanMapping.upsert({ where: { connectionId_externalPlanId: { connectionId: connection.id, externalPlanId: data.externalPlanId } }, create: { connectionId: connection.id, ...data }, update: { planTitle: data.planTitle, initiativeId: data.initiativeId } });
@@ -54,10 +56,13 @@ const catalogMappingSchema = z.object({ mappingId: z.string().cuid(), initiative
 export async function assignCatalogPlan(formData: FormData) {
   const user = await requireAction("configure");
   const data = catalogMappingSchema.parse(Object.fromEntries(formData));
-  await db.plannerPlanMapping.updateMany({
+  const initiative = await db.initiative.findFirst({ where: { id: data.initiativeId, department: { organizationId: user.organizationId! } }, select: { id: true } });
+  if (!initiative) throw new Error("INITIATIVE_NOT_FOUND");
+  const updated = await db.plannerPlanMapping.updateMany({
     where: { id: data.mappingId, connection: { organizationId: user.organizationId! } },
     data: { initiativeId: data.initiativeId },
   });
+  if (!updated.count) throw new Error("PLAN_MAPPING_NOT_FOUND");
   revalidatePath("/settings/integrations");
   redirect("/settings/integrations?mapping=saved");
 }
