@@ -1,0 +1,38 @@
+name: Sync mapped Microsoft Planner plans
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: planner-hourly-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync due plans in small batches
+        env:
+          SYNC_SECRET: ${{ secrets.CRON_SECRET || secrets.AUTH_SECRET }}
+        run: |
+          if [ -z "$SYNC_SECRET" ]; then
+            echo "CRON_SECRET or AUTH_SECRET is missing" >&2
+            exit 1
+          fi
+          for attempt in $(seq 1 67); do
+            response=$(curl --fail --silent --show-error --max-time 90 \
+              -X POST -H "Authorization: Bearer $SYNC_SECRET" \
+              https://portal.kedan.com.sa/api/planner/scheduled-sync)
+            echo "$response" | jq -c '{processed,remaining}'
+            failures=$(echo "$response" | jq '[.processed[] | select(.status == "failed")] | length')
+            if [ "$failures" -gt 0 ]; then
+              echo "Planner sync failed for one or more plans" >&2
+              exit 1
+            fi
+            remaining=$(echo "$response" | jq -r '.remaining')
+            if [ "$remaining" -eq 0 ]; then exit 0; fi
+          done
+          echo "More mappings remain; the next scheduled run will continue" >&2
+          exit 1

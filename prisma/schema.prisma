@@ -110,6 +110,16 @@ enum TaskUpdateSource {
   PLANNER
 }
 
+enum TaskProgressSource {
+  PLANNER
+  LOCAL
+}
+
+enum TaskTeamRole {
+  CONTRIBUTOR
+  REVIEWER
+}
+
 model Organization {
   id                String             @id @default(cuid())
   name              String
@@ -167,6 +177,7 @@ model User {
   managedDepartments Department[]           @relation("DepartmentManager")
   assignedTasks      Task[]                 @relation("TaskAssignee")
   taskAssignments    TaskAssignment[]
+  taskTeams          TaskTeamMember[]
   taskUpdates        TaskUpdate[]           @relation("TaskUpdateAuthor")
   approvalSteps      ApprovalWorkflowStep[] @relation("ApprovalStepUser")
   ownedAxes          StrategicAxis[]        @relation("AxisOwner")
@@ -293,23 +304,38 @@ model Initiative {
 }
 
 model Task {
-  id              String           @id @default(cuid())
+  id              String             @id @default(cuid())
   initiativeId    String
   title           String
   description     String?
   assigneeId      String?
   dueDate         DateTime?
-  percentComplete Int              @default(0)
-  status          WorkStatus       @default(NOT_STARTED)
-  externalId      String?          @unique
-  initiative      Initiative       @relation(fields: [initiativeId], references: [id], onDelete: Cascade)
-  assignee        User?            @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  percentComplete Int                @default(0)
+  status          WorkStatus         @default(NOT_STARTED)
+  progressSource  TaskProgressSource @default(PLANNER)
+  externalId      String?            @unique
+  initiative      Initiative         @relation(fields: [initiativeId], references: [id], onDelete: Cascade)
+  assignee        User?              @relation("TaskAssignee", fields: [assigneeId], references: [id])
   updates         TaskUpdate[]
   assignments     TaskAssignment[]
-  updatedAt       DateTime         @default(now()) @updatedAt
+  teamMembers     TaskTeamMember[]
+  updatedAt       DateTime           @default(now()) @updatedAt
 
   @@index([initiativeId, status])
   @@index([assigneeId, status, dueDate])
+}
+
+model TaskTeamMember {
+  id        String       @id @default(cuid())
+  taskId    String
+  userId    String
+  role      TaskTeamRole @default(CONTRIBUTOR)
+  createdAt DateTime     @default(now())
+  task      Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId, taskId])
 }
 
 model TaskAssignment {
