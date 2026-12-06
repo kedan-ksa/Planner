@@ -46,8 +46,16 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/planner_deploy_test
           RUN_DATABASE_TESTS: "true"
+      - name: Verify approved plan import on isolated database
+        run: npm run db:import:plan-2026
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/planner_deploy_test
       - name: Apply additive database schema changes
         run: npx prisma db push --skip-generate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Reconcile approved 2026 plan and quarterly targets
+        run: npm run db:import:plan-2026
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Build and deploy Worker

@@ -36,4 +36,13 @@ describe("strategic plan import", () => {
     expect(inferKpiType("إجمالي الإيرادات")).toBe("CURRENCY");
     expect(departmentCode("الإدارة المالية")).toBe(departmentCode("الادارة المالية"));
   });
+
+  it("uses approved axis and objective wording despite older target workbook labels", () => {
+    const source: PlanSourceData = {
+      extractedAt: "2026-12-06T00:00:00.000Z", sources: {}, initiatives: [],
+      approved: [[], [], [], ["العملاء", "زيادة المبيعات في القطاعات المستهدفة", "نسبة نمو المبيعات"]],
+      targets: [[], [], [], [null, "العملاء والتسويق", "زيادة المبيعات في قطاعات الشركة", "نسبة نمو المبيعات", 1, 0.9, 0.2, 0.4, 0.6, 0.9, 1, "إدارة التسويق"]],
+    };
+    expect(parseStrategicPlan(source)[0]).toMatchObject({ axis: "العملاء", objective: "زيادة المبيعات في القطاعات المستهدفة", target2026: 0.9 });
+  });
 });

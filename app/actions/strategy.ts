@@ -173,16 +173,19 @@ export async function recordKpiValue(formData: FormData) {
   if (!canRecordKpiValue(user.role, user.id, kpi.ownerId)) throw new Error("FORBIDDEN");
   const department = await db.department.findFirst({ where: { id: kpi.departmentId, organizationId: user.organizationId! }, select: { id: true } });
   if (!department) throw new Error("FORBIDDEN");
-  const period = data.periodId ? await db.reportingPeriod.findUniqueOrThrow({ where: { id: data.periodId }, select: { year: true } }) : null;
+  const period = data.periodId ? await db.reportingPeriod.findUniqueOrThrow({ where: { id: data.periodId }, select: { year: true, type: true, startDate: true } }) : null;
   const target = data.targetId ? await db.kPITarget.findFirstOrThrow({ where: { id: data.targetId, kpiId: kpi.id } }) : null;
   if (target) assertKpiTargetMatchesValue({ kpiDepartmentId: kpi.departmentId, targetDepartmentId: target.departmentId, targetYear: target.year, periodYear: period?.year ?? null });
-  const achievement = kpiAchievement(data.value, Number(target?.targetValue ?? kpi.target), Number(target?.baseline ?? kpi.baseline ?? 0), kpi.direction);
+  const quarter = period?.type === "QUARTERLY" ? Math.floor(period.startDate.getUTCMonth() / 3) + 1 : null;
+  const quarterTarget = quarter && !target ? await db.kPIQuarterTarget.findUnique({ where: { kpiId_year_quarter: { kpiId: kpi.id, year: period!.year, quarter } } }) : null;
+  const referenceTarget = quarterTarget?.scheduled ? Number(quarterTarget.targetValue) : Number(target?.targetValue ?? kpi.target);
+  const achievement = kpiAchievement(data.value, referenceTarget, Number(target?.baseline ?? kpi.baseline ?? 0), kpi.direction);
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "KPI" WHERE "id" = ${kpi.id} FOR UPDATE`;
     const current = await tx.kPI.findUniqueOrThrow({ where: { id: kpi.id } });
     await tx.kPI.update({ where: { id: kpi.id }, data: { currentValue: data.value } });
     await tx.kPIValueHistory.create({ data: { kpiId: kpi.id, targetId: target?.id ?? null, periodId: data.periodId || null, value: data.value, achievement, evidenceName: data.evidenceName || null, evidenceUrl: data.evidenceUrl || null, notes: data.notes || null } });
-    await tx.auditLog.create({ data: { userId: user.id, action: "KPI_VALUE_RECORDED", entityType: "KPI", entityId: kpi.id, oldValue: { currentValue: current.currentValue }, newValue: { currentValue: data.value, achievement, targetId: target?.id ?? null, periodId: data.periodId || null, evidenceUrl: data.evidenceUrl || null } } });
+    await tx.auditLog.create({ data: { userId: user.id, action: "KPI_VALUE_RECORDED", entityType: "KPI", entityId: kpi.id, oldValue: { currentValue: current.currentValue }, newValue: { currentValue: data.value, achievement, referenceTarget, targetId: target?.id ?? null, periodId: data.periodId || null, evidenceUrl: data.evidenceUrl || null } } });
     if (kpi.objectiveId) await recalculateObjectiveProgress(tx, kpi.objectiveId);
     else if (kpi.axisId) await recalculateAxisProgress(tx, kpi.axisId);
   }, { timeout: 30000 }));
