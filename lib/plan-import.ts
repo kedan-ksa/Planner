@@ -39,23 +39,39 @@ export const normalizeArabic = (value: string) =>
     .toLowerCase();
 
 export function parseStrategicPlan(source: PlanSourceData): StrategicPlanRow[] {
+  // The approved workbook owns axis and objective wording. The targets workbook
+  // uses older labels (notably C2), but follows the same five-objective order.
+  const approvedObjectives: Array<{ axis: string; objective: string }> = [];
+  let approvedAxis = "";
+  let approvedObjective = "";
+  for (const row of source.approved.slice(3)) {
+    approvedAxis = compact(row[0]) || approvedAxis;
+    approvedObjective = compact(row[1]) || approvedObjective;
+    if (approvedAxis && approvedObjective && !approvedObjectives.some((item) => item.axis === approvedAxis && item.objective === approvedObjective)) {
+      approvedObjectives.push({ axis: approvedAxis, objective: approvedObjective });
+    }
+  }
   const approvedKpis = new Set(
     source.approved.slice(3).map((row) => normalizeArabic(compact(row[2]))),
   );
   const rows: StrategicPlanRow[] = [];
   let axis = "";
   let objective = "";
+  let objectiveIndex = -1;
 
   for (const row of source.targets.slice(3)) {
     axis = compact(row[1]) || axis;
-    objective = compact(row[2]) || objective;
+    if (compact(row[2])) { objective = compact(row[2]); objectiveIndex += 1; }
     const kpi = compact(row[3]);
     const department = compact(row[11]);
     if (!axis || !objective || !kpi || !department) continue;
+    const canonical = approvedObjectives[objectiveIndex];
+    const sameAxis = canonical && (normalizeArabic(canonical.axis) === normalizeArabic(axis)
+      || (canonical.axis === "العملاء" && axis === "العملاء والتسويق"));
 
     rows.push({
-      axis,
-      objective,
+      axis: sameAxis ? canonical.axis : axis,
+      objective: sameAxis ? canonical.objective : objective,
       kpi,
       department,
       overallTarget: numeric(row[4]),

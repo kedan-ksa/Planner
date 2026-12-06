@@ -405,6 +405,7 @@ model KPI {
   owner             User?               @relation("KpiOwner", fields: [ownerId], references: [id])
   values            KPIValueHistory[]
   targets           KPITarget[]
+  quarterTargets    KPIQuarterTarget[]
 
   @@index([objectiveId, code])
   @@index([ownerId])
@@ -428,6 +429,19 @@ model KPITarget {
 
   @@unique([kpiId, departmentId, year])
   @@index([departmentId, year])
+}
+
+model KPIQuarterTarget {
+  id          String  @id @default(cuid())
+  kpiId       String
+  year        Int
+  quarter     Int
+  targetValue Decimal @db.Decimal(18, 4)
+  scheduled   Boolean @default(true)
+  kpi         KPI     @relation(fields: [kpiId], references: [id], onDelete: Cascade)
+
+  @@unique([kpiId, year, quarter])
+  @@index([year, quarter])
 }
 
 model KPIValueHistory {

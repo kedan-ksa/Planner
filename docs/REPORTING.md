@@ -1,6 +1,8 @@
 # Reporting
 
-التقرير مرتبط بفترة وحالته: Draft → In Progress → Ready for Review → Submitted → Approved/Returned → Archived. حاليًا يتحقق الإرسال من الملخص التنفيذي والإنجازات والخطوات القادمة (3 أحرف على الأقل لكل حقل). نسبة الاكتمال تخص هذه الحقول الثلاثة فقط، ولا تعني التحقق من المبادرات أو المؤشرات أو المرفقات. نموذج التقرير النهائي لم يُستلم بعد.
+التقرير مرتبط بفترة وحالته: Draft → In Progress → Ready for Review → Submitted → Approved/Returned → Archived. حاليًا يتحقق الإرسال من الملخص التنفيذي والإنجازات والخطوات القادمة (3 أحرف على الأقل لكل حقل). نسبة الاكتمال تخص هذه الحقول الثلاثة فقط، ولا تعني التحقق من المبادرات أو المؤشرات أو المرفقات.
+
+راجعت نماذج الربع الأول والثاني والثالث 2026 والتقرير المحدث للربع الثالث. تعرض معاينة التقرير الربعي بطاقة مؤشرات الإدارة من القيم المسجلة لنفس الفترة ومستهدفات أرباع 2026 المعتمدة. حساب تحقيق كل مؤشر محدود عند 130% وفق التقرير المحدث، والمتوسط يستبعد القيم المفقودة والمستهدفات غير المجدولة أو الصفرية. لا تستبدل هذه البطاقة النتائج التاريخية المعتمدة في ملفات PDF؛ يلزم إدخال القيم والأدلة الخاصة بالفترة ثم اعتماد التقرير في المنصة. لا توجد حتى الآن أداة تحوّل جميع جداول وتحليلات ملف Word تلقائيًا إلى التقرير.
 # Template-ready report content
 
 Reports store normalized content fields (summary, achievements, challenges, recommendations, and next steps) plus `templateKey` and `templateData`. This allows a later supplied Word/PDF/Excel model to be mapped without changing the report workflow or losing historical content.
