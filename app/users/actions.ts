@@ -8,8 +8,44 @@ import { withDatabaseRetry } from "@/lib/database-retry";
 import { requireAction } from "@/lib/authz";
 import { assertAcyclicParent } from "@/lib/hierarchy";
 import { assertUserAccessChange } from "@/lib/user-access";
+import { readEnv } from "@/lib/env";
+import { getMicrosoftAccessToken } from "@/services/microsoft-graph/token";
+import { MicrosoftGraphClient } from "@/services/microsoft-graph/client";
+import { readCorporateDirectory } from "@/services/microsoft-graph/directory";
 
 const entityId = z.string().trim().min(1).max(191);
+
+export async function syncCorporateDirectory() {
+  const actor = await requireAction("manage");
+  if (!actor.organizationId || actor.role !== Role.SUPER_ADMIN) throw new Error("FORBIDDEN");
+  const companyDomain = readEnv("COMPANY_DOMAIN") ?? "kedan.com.sa";
+  const token = await getMicrosoftAccessToken(actor.id);
+  const people = await readCorporateDirectory(new MicrosoftGraphClient(token), companyDomain);
+  const byEmail = new Map(people.map((person) => [person.email, person]));
+  const existing = await db.user.findMany({
+    where: { organizationId: actor.organizationId, email: { in: [...byEmail.keys()] } },
+    select: { id: true, email: true, name: true },
+  });
+  const changes = existing.flatMap((user) => {
+    const person = byEmail.get(user.email.toLowerCase());
+    return person && person.name !== user.name ? [{ id: user.id, name: person.name }] : [];
+  });
+  for (let start = 0; start < changes.length; start += 50) {
+    await withDatabaseRetry(() => db.$transaction(
+      changes.slice(start, start + 50).map((change) => db.user.update({ where: { id: change.id }, data: { name: change.name } })),
+    ));
+  }
+  const syncedAt = new Date().toISOString();
+  await db.externalEntity.upsert({
+    where: { provider_entityType_externalId: { provider: "MICROSOFT_ENTRA", entityType: "CORPORATE_DIRECTORY", externalId: actor.organizationId } },
+    create: { provider: "MICROSOFT_ENTRA", entityType: "CORPORATE_DIRECTORY", externalId: actor.organizationId, payload: { domain: companyDomain, syncedAt, people } },
+    update: { payload: { domain: companyDomain, syncedAt, people }, lastSeenAt: new Date() },
+  });
+  await db.auditLog.create({ data: { userId: actor.id, action: "CORPORATE_DIRECTORY_SYNCED", entityType: "Organization", entityId: actor.organizationId,
+    newValue: { domain: companyDomain, count: people.length, namesUpdated: changes.length, syncedAt } } });
+  revalidatePath("/users");
+  return { count: people.length, namesUpdated: changes.length };
+}
 
 const updateUserSchema = z.object({
   userId: entityId,
