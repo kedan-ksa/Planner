@@ -52,3 +52,7 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma db push --skip-generate
       - run: npm test -- tests/database-concurrency.integration.test.ts
+      - name: Verify 2026 approved plan import and repeatability
+        run: |
+          npm run db:import:plan-2026
+          npm run db:import:plan-2026
