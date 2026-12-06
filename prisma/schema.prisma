@@ -125,6 +125,10 @@ model Organization {
   name              String
   code              String             @unique
   primaryColor      String             @default("#0f6f66")
+  darkColor         String             @default("#173f3b")
+  platformName      String             @default("منصة كدان للأداء والمبادرات الاستراتيجية")
+  logoUrl           String?
+  hiddenModules     String[]           @default([])
   departments       Department[]
   users             User[]
   axes              StrategicAxis[]
