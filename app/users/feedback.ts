@@ -40,7 +40,7 @@ export async function syncCorporateDirectoryForm(): Promise<StrategyFormState> {
     const code = error instanceof Error ? error.message : "";
     const message = code.includes("MICROSOFT_ACCOUNT_NOT_CONNECTED") || code.includes("MICROSOFT_RECONNECT_REQUIRED")
       ? "سجّل الدخول بحساب Microsoft الإداري مجددًا ثم أعد المزامنة."
-      : code.startsWith("GRAPH_403") ? "لا يملك اتصال Microsoft الحالي صلاحية قراءة دليل المستخدمين. تحقق من منح User.ReadBasic.All في Entra."
+      : code.startsWith("GRAPH_401") || code.startsWith("GRAPH_403") ? "لا يملك اتصال Microsoft الحالي صلاحية قراءة دليل المستخدمين. تحقق من منح User.ReadBasic.All في Entra ثم أعد تسجيل الدخول."
       : code === "GRAPH_PAGINATION_LIMIT" ? "الدليل أكبر من حد المزامنة الحالي؛ لم تُحفظ نسخة جزئية."
       : "تعذرت مزامنة دليل Microsoft. تحقق من الاتصال والصلاحيات ثم حاول مجددًا.";
     return { ok: false, message };

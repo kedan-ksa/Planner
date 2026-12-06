@@ -1,7 +1,7 @@
 import { isCorporateEmail } from "@/lib/microsoft-identity";
 
 const GRAPH_ORIGIN = "https://graph.microsoft.com";
-const FIRST_PAGE = "/v1.0/users?$select=id,displayName,mail,userPrincipalName&$top=999";
+const FIRST_PAGE = "/users?$select=id,displayName,mail,userPrincipalName&$top=999";
 
 type GraphUser = { id?: string; displayName?: string | null; mail?: string | null; userPrincipalName?: string | null };
 type GraphPage = { value: GraphUser[]; "@odata.nextLink"?: string };

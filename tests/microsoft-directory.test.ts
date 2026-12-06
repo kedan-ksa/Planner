@@ -13,6 +13,7 @@ describe("Microsoft directory import", () => {
       { value: [{ id: "three", displayName: "شركة أخرى", mail: "wrong@notkedan.com.sa", userPrincipalName: "worker@kedan.com.sa" }] },
     ];
     const people = await readCorporateDirectory({ request: async <T>(path: string) => { paths.push(path); return pages.shift() as T; } }, "kedan.com.sa");
+    expect(paths[0]).toBe("/users?$select=id,displayName,mail,userPrincipalName&$top=999");
     expect(paths).toHaveLength(2);
     expect(people.map((person) => person.email).sort()).toEqual(["ahmad@kedan.com.sa", "sara@kedan.com.sa", "worker@kedan.com.sa"]);
     expect(people.find((person) => person.email === "ahmad@kedan.com.sa")?.name).toBe("أحمد علي");
