@@ -1,9 +1,12 @@
 import { Role } from "@prisma/client";
+import { z } from "zod";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { StrategyForm } from "@/components/strategy-form";
 import { db } from "@/lib/db";
 import { requireAction } from "@/lib/authz";
-import { updateUserAccessForm } from "./feedback";
+import { syncCorporateDirectoryForm, updateUserAccessForm } from "./feedback";
+
+const directorySnapshot = z.object({ domain: z.string(), syncedAt: z.string(), people: z.array(z.object({ microsoftId: z.string(), name: z.string(), email: z.string(), userPrincipalName: z.string().nullable() })) });
 
 const roleNames: Record<Role, string> = {
   SUPER_ADMIN: "مدير النظام", EXECUTIVE: "الإدارة التنفيذية", DEPARTMENT_MANAGER: "مدير إدارة",
@@ -20,10 +23,14 @@ const roleDescriptions: Record<Role, string> = {
 
 export default async function UsersPage() {
   const actor = await requireAction("manage");
-  const [users, departments] = await Promise.all([
+  const [users, departments, directoryRecord] = await Promise.all([
     db.user.findMany({ where: { organizationId: actor.organizationId }, orderBy: { name: "asc" } }),
     db.department.findMany({ where: { organizationId: actor.organizationId! }, orderBy: { name: "asc" } }),
+    db.externalEntity.findUnique({ where: { provider_entityType_externalId: { provider: "MICROSOFT_ENTRA", entityType: "CORPORATE_DIRECTORY", externalId: actor.organizationId! } } }),
   ]);
+  const directory = directoryRecord ? directorySnapshot.safeParse(directoryRecord.payload) : null;
+  const snapshot = directory?.success ? directory.data : null;
+  const registeredEmails = new Set(users.map((user) => user.email.toLowerCase()));
   const activeUsers = users.filter((user) => user.active).length;
   const assignedUsers = users.filter((user) => user.departmentId).length;
   const superAdmins = users.filter((user) => user.role === Role.SUPER_ADMIN && user.active).length;
@@ -34,9 +41,18 @@ export default async function UsersPage() {
         <div>
           <h1 className="text-2xl font-bold">المستخدمون والصلاحيات</h1>
           <p className="mt-1 text-sm text-slate-500">
-            يُنشأ المستخدم تلقائيًا عند أول دخول بحساب Microsoft، ثم يحدد مدير النظام إدارته ومديره المباشر ودوره.
+            يعرض دليل Microsoft جميع حسابات الشركة بعد المزامنة. يُنشأ حساب المنصة عند أول دخول، ثم يحدد مدير النظام إدارته ومديره المباشر ودوره.
           </p>
         </div>
+
+        <section className="card mt-6 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-bold">دليل حسابات Microsoft Entra</h2><p className="mt-1 text-sm text-slate-500">الأسماء والبريد الأساسي كما هي في Microsoft. نطاق المزامنة: {snapshot?.domain ?? "kedan.com.sa"}.</p></div>
+            <StrategyForm action={syncCorporateDirectoryForm}><button className="rounded-lg bg-[var(--brand)] px-4 py-2 font-bold text-white">مزامنة حسابات الشركة الآن</button></StrategyForm>
+          </div>
+          {snapshot ? <><p className="mt-3 text-sm text-slate-500">آخر مزامنة: {new Date(snapshot.syncedAt).toLocaleString("ar-SA", { timeZone: "Asia/Riyadh" })} · {snapshot.people.length} حسابًا · {snapshot.people.filter((person) => registeredEmails.has(person.email)).length} دخلوا المنصة</p>
+            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[650px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th></tr></thead><tbody>{snapshot.people.map((person) => <tr key={person.microsoftId} className="border-t"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registeredEmails.has(person.email) ? "مسجل" : "لم يسجل الدخول بعد"}</td></tr>)}</tbody></table></div>
+          </> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">لم تُزامن حسابات Microsoft بعد. استخدم الزر أعلاه بحساب مدير نظام متصل بـ Microsoft 365.</p>}
+        </section>
 
         <div className="mt-6 grid gap-3 sm:grid-cols-3">
           <div className="card p-4"><p className="text-sm text-slate-500">إجمالي المستخدمين</p><p className="mt-1 text-2xl font-bold">{users.length}</p></div>

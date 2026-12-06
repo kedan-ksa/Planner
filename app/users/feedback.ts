@@ -1,7 +1,7 @@
 "use server";
 
 import type { StrategyFormState } from "@/app/actions/strategy-feedback";
-import { updateUserAccess } from "./actions";
+import { syncCorporateDirectory, updateUserAccess } from "./actions";
 
 const messages: Record<string, string> = {
   CURRENT_ADMIN_PROTECTED: "لا يمكنك إيقاف حسابك الحالي أو إزالة صلاحية مدير النظام منه.",
@@ -29,5 +29,20 @@ export async function updateUserAccessForm(
       ok: false,
       message: messages[code] ?? "تعذر تحديث صلاحيات المستخدم. تحقق من البيانات ثم حاول مرة أخرى.",
     };
+  }
+}
+
+export async function syncCorporateDirectoryForm(): Promise<StrategyFormState> {
+  try {
+    const result = await syncCorporateDirectory();
+    return { ok: true, message: `تمت مزامنة ${result.count} حسابًا من Microsoft Entra وتحديث أسماء ${result.namesUpdated} مستخدمين في المنصة.` };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    const message = code.includes("MICROSOFT_ACCOUNT_NOT_CONNECTED") || code.includes("MICROSOFT_RECONNECT_REQUIRED")
+      ? "سجّل الدخول بحساب Microsoft الإداري مجددًا ثم أعد المزامنة."
+      : code.startsWith("GRAPH_403") ? "لا يملك اتصال Microsoft الحالي صلاحية قراءة دليل المستخدمين. تحقق من منح User.ReadBasic.All في Entra."
+      : code === "GRAPH_PAGINATION_LIMIT" ? "الدليل أكبر من حد المزامنة الحالي؛ لم تُحفظ نسخة جزئية."
+      : "تعذرت مزامنة دليل Microsoft. تحقق من الاتصال والصلاحيات ثم حاول مجددًا.";
+    return { ok: false, message };
   }
 }
