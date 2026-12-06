@@ -16,6 +16,10 @@ Next.js App Router + TypeScript، PostgreSQL/Prisma، Auth.js مع Microsoft Ent
 
 حسابات العرض لا تُنشأ إلا عبر seed في بيئة غير Production. أوامر الجودة: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
+## لوحة تحكم المسؤول
+
+تتيح صفحة `/settings` لمدير النظام تعديل اسم الشركة واسم المنصة وألوان الواجهة ورابط الشعار الآمن، وإظهار أقسام القائمة أو إخفاءها. تحفظ الإعدادات في PostgreSQL لكل مؤسسة مع سجل تدقيق. إخفاء القسم يخص القائمة فقط؛ الوصول الفعلي تحدده صلاحيات الخادم. توجد روابط مباشرة لإدارة المحاور والأهداف والمبادرات والمؤشرات والمستخدمين وتكامل Planner.
+
 ## Microsoft registration
 
 أنشئ App Registration أحادي المستأجر، أضف redirect URI `/api/auth/callback/microsoft-entra-id`، ومنح Microsoft Graph المطلوبة بموافقة مسؤول المستأجر. لا تحفظ الأسرار في Git؛ استخدم GitHub Environment Secrets.
