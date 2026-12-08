@@ -41,15 +41,21 @@ async function provisionMicrosoftUser(user: { id: string; email: string; name?: 
     .split(",").map((email) => email.trim().toLowerCase()).filter(Boolean);
   const current = await db.user.findUnique({ where: { id: user.id } });
   if (current && !current.active) return null;
-  const role = superAdminEmails.includes(user.email.toLowerCase()) ? Role.SUPER_ADMIN : current?.role ?? Role.DEPARTMENT_MEMBER;
-  return db.user.update({
+  const firstLogin = !current?.organizationId;
+  const pending = firstLogin ? await db.pendingUserAccess.findUnique({ where: { organizationId_email: { organizationId: organization.id, email: user.email.toLowerCase() } } }) : null;
+  if (pending && !pending.active) return null;
+  const role = superAdminEmails.includes(user.email.toLowerCase()) ? Role.SUPER_ADMIN : firstLogin ? pending?.role ?? Role.DEPARTMENT_MEMBER : current.role;
+  const provisioned = await db.user.update({
     where: { id: user.id },
     data: {
       name: user.name?.trim() || user.email.split("@")[0], email: user.email.toLowerCase(), image: user.image,
       organizationId: current?.organizationId ?? organization.id, role,
+      ...(firstLogin && pending ? { departmentId: pending.departmentId } : {}),
     },
     select: { id: true, role: true, departmentId: true, organizationId: true },
   });
+  if (firstLogin && pending) await db.pendingUserAccess.update({ where: { id: pending.id }, data: { appliedAt: new Date() } });
+  return provisioned;
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -69,6 +75,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // For a first-time OAuth sign-in Auth.js has not created the database user yet.
       // Only inspect an existing linked user here; provisioning happens in `jwt` after creation.
       const current = await db.user.findUnique({ where: { id: user.id }, select: { active: true } });
+      const corporateEmail = resolveMicrosoftEmail(claims)?.toLowerCase();
+      if (corporateEmail && !current) {
+        const organization = await db.organization.findUnique({ where: { code: "KEDAN" }, select: { id: true } });
+        const pending = organization ? await db.pendingUserAccess.findUnique({ where: { organizationId_email: { organizationId: organization.id, email: corporateEmail } }, select: { active: true } }) : null;
+        if (pending && !pending.active) return false;
+      }
       return shouldAllowMicrosoftSignIn(claims, identitySettings, current?.active ?? null);
     },
     jwt: async ({ token, user, account, profile, trigger }) => {

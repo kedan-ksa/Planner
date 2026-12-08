@@ -20,6 +20,7 @@
     "db:check": "tsx scripts/database-readiness.ts",
     "test:load": "tsx scripts/load-test-health.ts",
     "db:import:plan-2026": "tsx scripts/import-plan-2026.ts",
+    "db:import:organization": "tsx scripts/import-organization-structure.ts",
     "db:promote-super-admin": "tsx scripts/promote-super-admin.ts"
   },
   "dependencies": {
