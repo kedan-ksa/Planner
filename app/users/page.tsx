@@ -4,7 +4,7 @@ import { DashboardShell } from "@/components/dashboard-shell";
 import { StrategyForm } from "@/components/strategy-form";
 import { db } from "@/lib/db";
 import { requireAction } from "@/lib/authz";
-import { syncCorporateDirectoryForm, updateUserAccessForm } from "./feedback";
+import { savePendingUserAccessForm, syncCorporateDirectoryForm, updateUserAccessForm } from "./feedback";
 
 const directorySnapshot = z.object({ domain: z.string(), syncedAt: z.string(), people: z.array(z.object({ microsoftId: z.string(), name: z.string(), email: z.string(), userPrincipalName: z.string().nullable() })) });
 
@@ -23,14 +23,16 @@ const roleDescriptions: Record<Role, string> = {
 
 export default async function UsersPage() {
   const actor = await requireAction("manage");
-  const [users, departments, directoryRecord] = await Promise.all([
+  const [users, departments, directoryRecord, pendingAccess] = await Promise.all([
     db.user.findMany({ where: { organizationId: actor.organizationId }, orderBy: { name: "asc" } }),
     db.department.findMany({ where: { organizationId: actor.organizationId! }, orderBy: { name: "asc" } }),
     db.externalEntity.findUnique({ where: { provider_entityType_externalId: { provider: "MICROSOFT_ENTRA", entityType: "CORPORATE_DIRECTORY", externalId: actor.organizationId! } } }),
+    db.pendingUserAccess.findMany({ where: { organizationId: actor.organizationId! } }),
   ]);
   const directory = directoryRecord ? directorySnapshot.safeParse(directoryRecord.payload) : null;
   const snapshot = directory?.success ? directory.data : null;
   const registeredEmails = new Set(users.map((user) => user.email.toLowerCase()));
+  const pendingByEmail = new Map(pendingAccess.map((entry) => [entry.email, entry]));
   const activeUsers = users.filter((user) => user.active).length;
   const assignedUsers = users.filter((user) => user.departmentId).length;
   const superAdmins = users.filter((user) => user.role === Role.SUPER_ADMIN && user.active).length;
@@ -41,7 +43,7 @@ export default async function UsersPage() {
         <div>
           <h1 className="text-2xl font-bold">المستخدمون والصلاحيات</h1>
           <p className="mt-1 text-sm text-slate-500">
-            يعرض دليل Microsoft جميع حسابات الشركة بعد المزامنة. يُنشأ حساب المنصة عند أول دخول، ثم يحدد مدير النظام إدارته ومديره المباشر ودوره.
+            عيّن الإدارة والدور والحالة من دليل Microsoft قبل أول دخول. يُنشأ حساب المنصة عند الدخول الأول وتُطبّق الصلاحية المحددة تلقائيًا.
           </p>
         </div>
 
@@ -50,7 +52,7 @@ export default async function UsersPage() {
             <StrategyForm action={syncCorporateDirectoryForm}><button className="rounded-lg bg-[var(--brand)] px-4 py-2 font-bold text-white">مزامنة حسابات الشركة الآن</button></StrategyForm>
           </div>
           {snapshot ? <><p className="mt-3 text-sm text-slate-500">آخر مزامنة: {new Date(snapshot.syncedAt).toLocaleString("ar-SA", { timeZone: "Asia/Riyadh" })} · {snapshot.people.length} حسابًا · {snapshot.people.filter((person) => registeredEmails.has(person.email)).length} دخلوا المنصة</p>
-            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[650px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th></tr></thead><tbody>{snapshot.people.map((person) => <tr key={person.microsoftId} className="border-t"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registeredEmails.has(person.email) ? "مسجل" : "لم يسجل الدخول بعد"}</td></tr>)}</tbody></table></div>
+            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[1000px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th><th className="p-3 text-right">التعيين قبل الدخول</th></tr></thead><tbody>{snapshot.people.map((person) => { const pending = pendingByEmail.get(person.email.toLowerCase()); const registered = registeredEmails.has(person.email.toLowerCase()); return <tr key={person.microsoftId} className="border-t align-top"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registered ? "مسجل" : "لم يسجل الدخول بعد"}</td><td className="p-3">{registered ? <span className="text-slate-500">عدّل من جدول المستخدمين أدناه</span> : <StrategyForm action={savePendingUserAccessForm} className="flex flex-wrap items-end gap-2"><input type="hidden" name="microsoftId" value={person.microsoftId}/><input type="hidden" name="email" value={person.email}/><label className="grid gap-1 text-xs">الإدارة<select name="departmentId" defaultValue={pending?.departmentId ?? ""} className="rounded-lg border bg-white p-2"><option value="">بدون إدارة</option>{departments.filter((item) => item.status === "ACTIVE").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label className="grid gap-1 text-xs">الدور<select name="role" defaultValue={pending?.role ?? Role.VIEWER} className="rounded-lg border bg-white p-2">{Object.values(Role).map((role) => <option key={role} value={role}>{roleNames[role]}</option>)}</select></label><label className="grid gap-1 text-xs">الحالة<select name="active" defaultValue={String(pending?.active ?? true)} className="rounded-lg border bg-white p-2"><option value="true">نشط</option><option value="false">موقوف</option></select></label><button className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">{pending ? "تحديث" : "تعيين"}</button></StrategyForm>}</td></tr>; })}</tbody></table></div>
           </> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">لم تُزامن حسابات Microsoft بعد. استخدم الزر أعلاه بحساب مدير نظام متصل بـ Microsoft 365.</p>}
         </section>
 

@@ -50,12 +50,20 @@ jobs:
         run: npm run db:import:plan-2026
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/planner_deploy_test
+      - name: Verify organizational structure import on isolated database
+        run: npm run db:import:organization
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/planner_deploy_test
       - name: Apply additive database schema changes
         run: npx prisma db push --skip-generate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Reconcile approved 2026 plan and quarterly targets
         run: npm run db:import:plan-2026
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Reconcile organizational structure
+        run: npm run db:import:organization
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Build and deploy Worker

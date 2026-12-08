@@ -1,7 +1,7 @@
 "use server";
 
 import type { StrategyFormState } from "@/app/actions/strategy-feedback";
-import { syncCorporateDirectory, updateUserAccess } from "./actions";
+import { savePendingUserAccess, syncCorporateDirectory, updateUserAccess } from "./actions";
 
 const messages: Record<string, string> = {
   CURRENT_ADMIN_PROTECTED: "لا يمكنك إيقاف حسابك الحالي أو إزالة صلاحية مدير النظام منه.",
@@ -13,8 +13,20 @@ const messages: Record<string, string> = {
   HIERARCHY_CYCLE: "لا يمكن اختيار هذا المدير لأنه سينشئ حلقة في التسلسل الإداري.",
   INVALID_PARENT: "المدير المباشر المختار خارج نطاق المنشأة.",
   INVALID_INPUT: "بيانات الصلاحية غير مكتملة أو غير صالحة.",
+  DIRECTORY_USER_NOT_FOUND: "الحساب غير موجود في آخر نسخة من دليل Microsoft. أعد مزامنة الدليل.",
+  USER_ALREADY_REGISTERED: "دخل هذا المستخدم إلى المنصة. عدّل صلاحياته في جدول المستخدمين المسجلين.",
   FORBIDDEN: "لا تملك صلاحية إدارة المستخدمين.",
 };
+
+export async function savePendingUserAccessForm(_previous: StrategyFormState, data: FormData): Promise<StrategyFormState> {
+  try {
+    await savePendingUserAccess(data);
+    return { ok: true, message: "حُفظت الإدارة والصلاحية المسبقة؛ ستُطبّق عند أول دخول بحساب Microsoft." };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    return { ok: false, message: messages[code] ?? "تعذر حفظ الصلاحية المسبقة. تحقق من البيانات وحاول مرة أخرى." };
+  }
+}
 
 export async function updateUserAccessForm(
   _previous: StrategyFormState,
