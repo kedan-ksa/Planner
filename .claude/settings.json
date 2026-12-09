@@ -1,0 +1,15 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push origin main*)",
+      "Bash(npm run deploy:cloudflare*)",
+      "Bash(npm run db:deploy*)",
+      "Bash(npx prisma db push*)"
+    ]
+  }
+}
