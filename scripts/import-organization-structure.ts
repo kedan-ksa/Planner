@@ -1,5 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { DepartmentKind, PrismaClient } from "@prisma/client";
 import { departmentCode, normalizeArabic } from "../lib/plan-import";
 
 const connectionString = process.env.DATABASE_URL;
@@ -38,6 +38,11 @@ async function main() {
   const organization = await db.organization.upsert({ where: { code: "KEDAN" }, update: {}, create: { code: "KEDAN", name: "شركة كدان التجارية" } });
   const ids = new Map<string, string>();
   for (const [index, unit] of units.entries()) {
+    const kind = unit.name.startsWith("قسم ") || unit.name.startsWith("وحدة ")
+      ? DepartmentKind.SECTION
+      : ["ORG-BOARD", "ORG-COMMITTEE", "ORG-CEO", "ORG-CEO-OFFICE"].includes(unit.code)
+        ? DepartmentKind.GOVERNANCE
+        : DepartmentKind.ADMINISTRATION;
     const parentId = unit.parent ? ids.get(unit.parent) : null;
     if (unit.parent && !parentId) throw new Error(`Missing parent: ${unit.parent}`);
     const existing = await db.department.findMany({ where: { organizationId: organization.id }, select: { id: true, code: true, name: true, parentId: true } });
@@ -47,8 +52,8 @@ async function main() {
     const matchingName = existing.find((item) => names.some((name) => normalizeArabic(item.name) === normalizeArabic(name)) && (item.parentId === parentId || item.parentId === null));
     const match = exactCode ?? legacyCode ?? matchingName;
     const department = match
-      ? await db.department.update({ where: { id: match.id }, data: { name: unit.name, parentId, sortOrder: index } })
-      : await db.department.create({ data: { organizationId: organization.id, name: unit.name, code: unit.code, parentId, sortOrder: index } });
+      ? await db.department.update({ where: { id: match.id }, data: { name: unit.name, kind, parentId, sortOrder: index } })
+      : await db.department.create({ data: { organizationId: organization.id, name: unit.name, code: unit.code, kind, parentId, sortOrder: index } });
     ids.set(unit.code, department.id);
   }
   console.log(`Reconciled ${ids.size} organizational units for ${organization.code}`);

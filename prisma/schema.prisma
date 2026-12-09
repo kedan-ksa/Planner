@@ -98,6 +98,12 @@ enum DepartmentStatus {
   INACTIVE
 }
 
+enum DepartmentKind {
+  GOVERNANCE
+  ADMINISTRATION
+  SECTION
+}
+
 enum ApprovalActorType {
   USER
   ROLE
@@ -140,6 +146,7 @@ model Department {
   id                String               @id @default(cuid())
   organizationId    String
   name              String
+  kind              DepartmentKind       @default(ADMINISTRATION)
   code              String
   parentId          String?
   managerId         String?
