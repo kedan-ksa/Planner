@@ -16,3 +16,8 @@ cloudflare-env.d.ts
 .tmp/
 input/
 data/plan-2026-source.json
+
+# Claude harness working files
+_workspace/
+_workspace_prev/
+graphify-out/
