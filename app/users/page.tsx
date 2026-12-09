@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { type Department, type PendingUserAccess, Role } from "@prisma/client";
 import { z } from "zod";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { StrategyForm } from "@/components/strategy-form";
@@ -20,6 +20,24 @@ const roleDescriptions: Record<Role, string> = {
   DEPARTMENT_MEMBER: "تحديث المهام والمؤشرات والعناصر المسندة إليه.",
   VIEWER: "عرض البيانات المسموح بها فقط دون تعديل.",
 };
+
+function PendingAccessForm({ email, microsoftId = "", displayName = "", current, departments, manual = false }: {
+  email?: string;
+  microsoftId?: string;
+  displayName?: string;
+  current?: PendingUserAccess;
+  departments: Department[];
+  manual?: boolean;
+}) {
+  return <StrategyForm action={savePendingUserAccessForm} className="flex flex-wrap items-end gap-2">
+    <input type="hidden" name="microsoftId" value={microsoftId} />
+    {manual ? <><label className="grid gap-1 text-xs">الاسم (اختياري)<input name="displayName" defaultValue={current?.displayName ?? ""} className="rounded-lg border bg-white p-2 text-sm" placeholder="اسم الموظف" /></label><label className="grid gap-1 text-xs">البريد المؤسسي<input name="email" type="email" required readOnly={Boolean(current)} defaultValue={email ?? ""} dir="ltr" className="rounded-lg border bg-white p-2 text-sm" placeholder="name@kedan.com.sa" /></label></> : <><input type="hidden" name="email" value={email} /><input type="hidden" name="displayName" value={displayName} /></>}
+    <label className="grid gap-1 text-xs">الإدارة أو القسم<select name="departmentId" defaultValue={current?.departmentId ?? ""} className="rounded-lg border bg-white p-2 text-sm"><option value="">بدون إدارة</option>{departments.filter((item) => item.status === "ACTIVE").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    <label className="grid gap-1 text-xs">الدور<select name="role" defaultValue={current?.role ?? Role.VIEWER} className="rounded-lg border bg-white p-2 text-sm">{Object.values(Role).map((role) => <option key={role} value={role}>{roleNames[role]}</option>)}</select></label>
+    <label className="grid gap-1 text-xs">الحالة<select name="active" defaultValue={String(current?.active ?? true)} className="rounded-lg border bg-white p-2 text-sm"><option value="true">نشط</option><option value="false">موقوف</option></select></label>
+    <button className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">{current ? "تحديث" : "إضافة"}</button>
+  </StrategyForm>;
+}
 
 export default async function UsersPage() {
   const actor = await requireAction("manage");
@@ -43,16 +61,23 @@ export default async function UsersPage() {
         <div>
           <h1 className="text-2xl font-bold">المستخدمون والصلاحيات</h1>
           <p className="mt-1 text-sm text-slate-500">
-            عيّن الإدارة والدور والحالة من دليل Microsoft قبل أول دخول. يُنشأ حساب المنصة عند الدخول الأول وتُطبّق الصلاحية المحددة تلقائيًا.
+            أضف البريد المؤسسي وعيّن الإدارة والدور والحالة قبل أول دخول. تُطبّق الصلاحية عند تحقق هوية الموظف عبر Microsoft.
           </p>
         </div>
+
+        <section className="card mt-6 p-5">
+          <h2 className="font-bold">إضافة مستخدم قبل تسجيل دخوله</h2>
+          <p className="mt-1 text-sm text-slate-500">أدخل بريده التابع للشركة، واختر القسم والصلاحية. لا يُنشأ حساب Microsoft من هنا، ويظهر اسمه الرسمي عند أول دخول.</p>
+          <div className="mt-4"><PendingAccessForm departments={departments} manual /></div>
+          {pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).length > 0 && <div className="mt-5 border-t pt-4"><h3 className="mb-3 font-semibold">حسابات أُعدّت مسبقًا خارج آخر مزامنة</h3><div className="space-y-4">{pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).map((entry) => <div key={entry.id} className="rounded-lg border p-3"><p className="mb-2 text-sm"><strong>{entry.displayName ?? "مستخدم جديد"}</strong> · <span dir="ltr">{entry.email}</span></p><PendingAccessForm email={entry.email} current={entry} departments={departments} manual /></div>)}</div></div>}
+        </section>
 
         <section className="card mt-6 p-5">
           <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="font-bold">دليل حسابات Microsoft Entra</h2><p className="mt-1 text-sm text-slate-500">الأسماء والبريد الأساسي كما هي في Microsoft. نطاق المزامنة: {snapshot?.domain ?? "kedan.com.sa"}.</p></div>
             <StrategyForm action={syncCorporateDirectoryForm}><button className="rounded-lg bg-[var(--brand)] px-4 py-2 font-bold text-white">مزامنة حسابات الشركة الآن</button></StrategyForm>
           </div>
           {snapshot ? <><p className="mt-3 text-sm text-slate-500">آخر مزامنة: {new Date(snapshot.syncedAt).toLocaleString("ar-SA", { timeZone: "Asia/Riyadh" })} · {snapshot.people.length} حسابًا · {snapshot.people.filter((person) => registeredEmails.has(person.email)).length} دخلوا المنصة</p>
-            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[1000px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th><th className="p-3 text-right">التعيين قبل الدخول</th></tr></thead><tbody>{snapshot.people.map((person) => { const pending = pendingByEmail.get(person.email.toLowerCase()); const registered = registeredEmails.has(person.email.toLowerCase()); return <tr key={person.microsoftId} className="border-t align-top"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registered ? "مسجل" : "لم يسجل الدخول بعد"}</td><td className="p-3">{registered ? <span className="text-slate-500">عدّل من جدول المستخدمين أدناه</span> : <StrategyForm action={savePendingUserAccessForm} className="flex flex-wrap items-end gap-2"><input type="hidden" name="microsoftId" value={person.microsoftId}/><input type="hidden" name="email" value={person.email}/><label className="grid gap-1 text-xs">الإدارة<select name="departmentId" defaultValue={pending?.departmentId ?? ""} className="rounded-lg border bg-white p-2"><option value="">بدون إدارة</option>{departments.filter((item) => item.status === "ACTIVE").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label className="grid gap-1 text-xs">الدور<select name="role" defaultValue={pending?.role ?? Role.VIEWER} className="rounded-lg border bg-white p-2">{Object.values(Role).map((role) => <option key={role} value={role}>{roleNames[role]}</option>)}</select></label><label className="grid gap-1 text-xs">الحالة<select name="active" defaultValue={String(pending?.active ?? true)} className="rounded-lg border bg-white p-2"><option value="true">نشط</option><option value="false">موقوف</option></select></label><button className="rounded-lg bg-teal-700 px-3 py-2 font-bold text-white">{pending ? "تحديث" : "تعيين"}</button></StrategyForm>}</td></tr>; })}</tbody></table></div>
+            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[1000px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th><th className="p-3 text-right">التعيين قبل الدخول</th></tr></thead><tbody>{snapshot.people.map((person) => { const pending = pendingByEmail.get(person.email.toLowerCase()); const registered = registeredEmails.has(person.email.toLowerCase()); return <tr key={person.microsoftId} className="border-t align-top"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registered ? "مسجل" : "لم يسجل الدخول بعد"}</td><td className="p-3">{registered ? <span className="text-slate-500">عدّل من جدول المستخدمين أدناه</span> : <PendingAccessForm email={person.email} microsoftId={person.microsoftId} displayName={person.name} current={pending} departments={departments} />}</td></tr>; })}</tbody></table></div>
           </> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">لم تُزامن حسابات Microsoft بعد. استخدم الزر أعلاه بحساب مدير نظام متصل بـ Microsoft 365.</p>}
         </section>
 

@@ -17,8 +17,9 @@ import { readCorporateDirectory } from "@/services/microsoft-graph/directory";
 const entityId = z.string().trim().min(1).max(191);
 
 const pendingAccessSchema = z.object({
-  microsoftId: entityId,
+  microsoftId: entityId.or(z.literal("")),
   email: z.email().transform((value) => value.trim().toLowerCase()),
+  displayName: z.string().trim().max(120).optional(),
   role: z.nativeEnum(Role),
   departmentId: entityId.or(z.literal("")),
   active: z.enum(["true", "false"]),
@@ -35,15 +36,18 @@ export async function savePendingUserAccess(formData: FormData) {
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
     const directory = await tx.externalEntity.findUnique({ where: { provider_entityType_externalId: { provider: "MICROSOFT_ENTRA", entityType: "CORPORATE_DIRECTORY", externalId: actor.organizationId! } } });
     const people = z.object({ people: z.array(z.object({ microsoftId: z.string(), email: z.string() })) }).safeParse(directory?.payload);
-    if (!people.success || !people.data.people.some((person) => person.microsoftId === data.microsoftId && person.email.toLowerCase() === data.email)) throw new Error("DIRECTORY_USER_NOT_FOUND");
+    if (data.microsoftId && (!people.success || !people.data.people.some((person) => person.microsoftId === data.microsoftId && person.email.toLowerCase() === data.email))) throw new Error("DIRECTORY_USER_NOT_FOUND");
     if (departmentId && !(await tx.department.findFirst({ where: { id: departmentId, organizationId: actor.organizationId!, status: "ACTIVE" } }))) throw new Error("DEPARTMENT_NOT_FOUND");
-    const existingUser = await tx.user.findFirst({ where: { organizationId: actor.organizationId!, email: data.email }, select: { id: true } });
+    const existingUser = await tx.user.findUnique({ where: { email: data.email }, select: { id: true } });
     if (existingUser) throw new Error("USER_ALREADY_REGISTERED");
     const previous = await tx.pendingUserAccess.findUnique({ where: { organizationId_email: { organizationId: actor.organizationId!, email: data.email } } });
+    const directoryPerson = people.success ? people.data.people.find((person) => person.email.toLowerCase() === data.email) : null;
+    const microsoftId = data.microsoftId || directoryPerson?.microsoftId || previous?.microsoftId || null;
+    const displayName = data.displayName || previous?.displayName || null;
     const saved = await tx.pendingUserAccess.upsert({
       where: { organizationId_email: { organizationId: actor.organizationId!, email: data.email } },
-      create: { organizationId: actor.organizationId!, microsoftId: data.microsoftId, email: data.email, role: data.role, departmentId, active: data.active === "true" },
-      update: { role: data.role, departmentId, active: data.active === "true", microsoftId: data.microsoftId },
+      create: { organizationId: actor.organizationId!, microsoftId, displayName, email: data.email, role: data.role, departmentId, active: data.active === "true" },
+      update: { role: data.role, departmentId, active: data.active === "true", microsoftId, displayName },
     });
     await tx.auditLog.create({ data: { userId: actor.id, action: "PENDING_USER_ACCESS_SAVED", entityType: "PendingUserAccess", entityId: saved.id,
       oldValue: previous ? { role: previous.role, departmentId: previous.departmentId, active: previous.active } : Prisma.JsonNull,

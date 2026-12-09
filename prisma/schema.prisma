@@ -205,7 +205,8 @@ model PendingUserAccess {
   id             String       @id @default(cuid())
   organizationId String
   email          String
-  microsoftId    String
+  microsoftId    String?
+  displayName    String?
   role           Role         @default(DEPARTMENT_MEMBER)
   departmentId   String?
   active         Boolean      @default(true)
