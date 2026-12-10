@@ -11,6 +11,7 @@ import { kpiAchievement } from "@/lib/progress";
 import { recalculateAxisProgress, recalculateObjectiveProgress } from "@/lib/strategy-progress";
 import { canRecordKpiValue } from "@/lib/kpi-access";
 import { assertKpiTargetMatchesValue } from "@/lib/kpi-target-access";
+import { resolveOwnerSelection } from "@/lib/owner-selection";
 
 const id = z.string().min(1).max(128);
 const optionalId = id.or(z.literal(""));
@@ -27,21 +28,14 @@ async function audit(tx: Prisma.TransactionClient, userId: string, action: strin
   await tx.auditLog.create({ data: { userId, action, entityType, entityId, oldValue: oldValue === null ? Prisma.JsonNull : jsonValue(oldValue), newValue: jsonValue(newValue) } });
 }
 
-async function assertOwner(organizationId: string, ownerId: string, departmentId?: string | null) {
-  if (!ownerId) return;
-  const owner = await db.user.findFirstOrThrow({
-    where: { id: ownerId, organizationId, active: true },
-    select: { departmentId: true },
-  });
-  if (departmentId && owner.departmentId !== departmentId) throw new Error("OWNER_OUTSIDE_DEPARTMENT");
-}
+const ownerInput = z.string().trim().max(254);
 
-const axisSchema = z.object({ axisId: optionalId.default(""), ownerId: optionalId, title: z.string().trim().min(3).max(200), description: z.string().trim().max(4000).optional(), weight, status: z.nativeEnum(WorkStatus) }).and(dated);
+const axisSchema = z.object({ axisId: optionalId.default(""), ownerId: ownerInput, title: z.string().trim().min(3).max(200), description: z.string().trim().max(4000).optional(), weight, status: z.nativeEnum(WorkStatus) }).and(dated);
 export async function saveStrategicAxis(formData: FormData) {
   const user = await requireAction("manage");
   const data = axisSchema.parse(Object.fromEntries(formData));
-  await assertOwner(user.organizationId!, data.ownerId);
-  const values = { title: data.title, description: data.description || null, ownerId: data.ownerId || null, weight: data.weight, startDate: data.startDate, endDate: data.endDate, status: data.status };
+  const owner = await resolveOwnerSelection(user.organizationId!, data.ownerId);
+  const values = { title: data.title, description: data.description || null, ...owner, weight: data.weight, startDate: data.startDate, endDate: data.endDate, status: data.status };
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
     if (data.axisId) {
       await tx.$queryRaw`SELECT "id" FROM "StrategicAxis" WHERE "id" = ${data.axisId} FOR UPDATE`;
@@ -56,14 +50,14 @@ export async function saveStrategicAxis(formData: FormData) {
   revalidatePath("/axes"); revalidatePath("/");
 }
 
-const objectiveSchema = z.object({ objectiveId: optionalId.default(""), axisId: id, departmentId: optionalId, ownerUserId: optionalId, title: z.string().trim().min(3).max(240), weight, target: optionalDecimal, status: z.nativeEnum(WorkStatus) }).and(dated);
+const objectiveSchema = z.object({ objectiveId: optionalId.default(""), axisId: id, departmentId: optionalId, ownerUserId: ownerInput, title: z.string().trim().min(3).max(240), weight, target: optionalDecimal, status: z.nativeEnum(WorkStatus) }).and(dated);
 export async function saveStrategicObjective(formData: FormData) {
   const user = await requireAction("manage");
   const data = objectiveSchema.parse(Object.fromEntries(formData));
   await db.strategicAxis.findFirstOrThrow({ where: { id: data.axisId, organizationId: user.organizationId! } });
   if (data.departmentId) await db.department.findFirstOrThrow({ where: { id: data.departmentId, organizationId: user.organizationId! } });
-  await assertOwner(user.organizationId!, data.ownerUserId, data.departmentId || null);
-  const values = { axisId: data.axisId, departmentId: data.departmentId || null, ownerUserId: data.ownerUserId || null, title: data.title, weight: data.weight, startDate: data.startDate, endDate: data.endDate, target: data.target ?? null, status: data.status };
+  const owner = await resolveOwnerSelection(user.organizationId!, data.ownerUserId, data.departmentId || null);
+  const values = { axisId: data.axisId, departmentId: data.departmentId || null, ownerUserId: owner.ownerId, pendingOwnerEmail: owner.pendingOwnerEmail, title: data.title, weight: data.weight, startDate: data.startDate, endDate: data.endDate, target: data.target ?? null, status: data.status };
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
     const axisIds = new Set<string>([data.axisId]);
     if (data.objectiveId) {
@@ -100,14 +94,14 @@ async function refreshProgress(tx: Prisma.TransactionClient, objectiveIds: Array
   for (const axisId of axes.sort()) await recalculateAxisProgress(tx, axisId);
 }
 
-const initiativeSchema = z.object({ initiativeId: optionalId.default(""), axisId: id, objectiveId: id, departmentId: id, ownerId: optionalId, title: z.string().trim().min(3).max(240), description: z.string().trim().max(5000).optional(), weight, priority: z.nativeEnum(Priority), status: z.nativeEnum(WorkStatus) }).and(z.object({ startDate: date, dueDate: date }).refine((value) => value.dueDate >= value.startDate, { message: "END_DATE_BEFORE_START" }));
+const initiativeSchema = z.object({ initiativeId: optionalId.default(""), axisId: id, objectiveId: id, departmentId: id, ownerId: ownerInput, title: z.string().trim().min(3).max(240), description: z.string().trim().max(5000).optional(), weight, priority: z.nativeEnum(Priority), status: z.nativeEnum(WorkStatus) }).and(z.object({ startDate: date, dueDate: date }).refine((value) => value.dueDate >= value.startDate, { message: "END_DATE_BEFORE_START" }));
 export async function saveInitiative(formData: FormData) {
   const user = await strategicEditor();
   const data = initiativeSchema.parse(Object.fromEntries(formData));
   await assertDepartmentScope(user, data.departmentId);
-  await assertOwner(user.organizationId!, data.ownerId, data.departmentId);
+  const owner = await resolveOwnerSelection(user.organizationId!, data.ownerId, data.departmentId);
   const objective = await db.strategicObjective.findFirstOrThrow({ where: { id: data.objectiveId, axisId: data.axisId, axis: { organizationId: user.organizationId! } } });
-  const values = { axisId: data.axisId, objectiveId: objective.id, departmentId: data.departmentId, ownerId: data.ownerId || null, title: data.title, description: data.description || null, startDate: data.startDate, dueDate: data.dueDate, weight: data.weight, priority: data.priority, status: data.status };
+  const values = { axisId: data.axisId, objectiveId: objective.id, departmentId: data.departmentId, ...owner, title: data.title, description: data.description || null, startDate: data.startDate, dueDate: data.dueDate, weight: data.weight, priority: data.priority, status: data.status };
   const current = data.initiativeId ? await db.initiative.findUniqueOrThrow({ where: { id: data.initiativeId } }) : null;
   if (current) await assertDepartmentScope(user, current.departmentId);
   await withDatabaseRetry(() => db.$transaction(async (tx) => {
@@ -124,12 +118,12 @@ export async function saveInitiative(formData: FormData) {
   revalidatePath("/initiatives"); revalidatePath("/objectives"); revalidatePath("/");
 }
 
-const kpiSchema = z.object({ kpiId: optionalId.default(""), code: z.string().trim().max(40).optional(), name: z.string().trim().min(3).max(240), description: z.string().trim().max(4000).optional(), axisId: optionalId, objectiveId: optionalId, initiativeId: optionalId, departmentId: id, ownerId: optionalId, type: z.nativeEnum(KpiType), direction: z.nativeEnum(KpiDirection), baseline: optionalDecimal, target: decimal, target2026: optionalDecimal, target2027: optionalDecimal, unit: z.string().trim().max(40).optional(), weight, frequency: z.nativeEnum(Frequency), dataSource: z.string().trim().max(500).optional(), calculationMethod: z.string().trim().max(2000).optional(), cumulative: z.coerce.boolean().default(false) });
+const kpiSchema = z.object({ kpiId: optionalId.default(""), code: z.string().trim().max(40).optional(), name: z.string().trim().min(3).max(240), description: z.string().trim().max(4000).optional(), axisId: optionalId, objectiveId: optionalId, initiativeId: optionalId, departmentId: id, ownerId: ownerInput, type: z.nativeEnum(KpiType), direction: z.nativeEnum(KpiDirection), baseline: optionalDecimal, target: decimal, target2026: optionalDecimal, target2027: optionalDecimal, unit: z.string().trim().max(40).optional(), weight, frequency: z.nativeEnum(Frequency), dataSource: z.string().trim().max(500).optional(), calculationMethod: z.string().trim().max(2000).optional(), cumulative: z.coerce.boolean().default(false) });
 export async function saveKpi(formData: FormData) {
   const user = await strategicEditor();
   const data = kpiSchema.parse(Object.fromEntries(formData));
   await assertDepartmentScope(user, data.departmentId);
-  await assertOwner(user.organizationId!, data.ownerId, data.departmentId);
+  const owner = await resolveOwnerSelection(user.organizationId!, data.ownerId, data.departmentId);
   let axisId = data.axisId || null; let objectiveId = data.objectiveId || null; const initiativeId = data.initiativeId || null;
   if (initiativeId) {
     const initiative = await db.initiative.findFirstOrThrow({ where: { id: initiativeId, department: { organizationId: user.organizationId! } } });
@@ -140,7 +134,7 @@ export async function saveKpi(formData: FormData) {
     const objective = await db.strategicObjective.findFirstOrThrow({ where: { id: objectiveId, axis: { organizationId: user.organizationId! } } });
     axisId = objective.axisId;
   } else if (axisId) await db.strategicAxis.findFirstOrThrow({ where: { id: axisId, organizationId: user.organizationId! } });
-  const values = { code: data.code || null, name: data.name, description: data.description || null, axisId, objectiveId, initiativeId, departmentId: data.departmentId, ownerId: data.ownerId || null, type: data.type, direction: data.direction, baseline: data.baseline ?? null, target: data.target, unit: data.unit || null, weight: data.weight, frequency: data.frequency, dataSource: data.dataSource || null, calculationMethod: data.calculationMethod || null, cumulative: data.cumulative };
+  const values = { code: data.code || null, name: data.name, description: data.description || null, axisId, objectiveId, initiativeId, departmentId: data.departmentId, ...owner, type: data.type, direction: data.direction, baseline: data.baseline ?? null, target: data.target, unit: data.unit || null, weight: data.weight, frequency: data.frequency, dataSource: data.dataSource || null, calculationMethod: data.calculationMethod || null, cumulative: data.cumulative };
   const current = data.kpiId ? await db.kPI.findUniqueOrThrow({ where: { id: data.kpiId } }) : null;
   if (current) await assertDepartmentScope(user, current.departmentId);
   await withDatabaseRetry(() => db.$transaction(async (tx) => {

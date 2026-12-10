@@ -10,6 +10,7 @@ import { canUpdateTask } from "@/lib/task-access";
 import { taskProgressStatus } from "@/lib/task-progress";
 import { recalculateObjectiveProgress } from "@/lib/strategy-progress";
 import { visibleDepartmentIds } from "@/lib/department-scope";
+import { resolveOwnerSelection } from "@/lib/owner-selection";
 
 const updateSchema = z.object({
   taskId: z.string().min(1).max(128),
@@ -162,17 +163,14 @@ export async function saveLocalTask(formData: FormData) {
   revalidatePath("/tasks");
 }
 
-const assignSchema = z.object({ taskId: z.string().min(1).max(128), assigneeId: z.string().cuid().or(z.literal("")) });
+const assignSchema = z.object({ taskId: z.string().min(1).max(128), assigneeId: z.string().trim().max(254) });
 export async function assignTask(formData: FormData) {
   const user = await requireUser();
   if (user.role !== Role.SUPER_ADMIN && user.role !== Role.DEPARTMENT_MANAGER) throw new Error("FORBIDDEN");
   const data = assignSchema.parse(Object.fromEntries(formData));
   if (!(await canUpdateTask(user, data.taskId))) throw new Error("FORBIDDEN");
-  if (data.assigneeId) {
-    const assignee = await db.user.findFirstOrThrow({ where: { id: data.assigneeId, organizationId: user.organizationId, active: true } });
-    const task = await db.task.findUniqueOrThrow({ where: { id: data.taskId }, select: { initiative: { select: { departmentId: true } } } });
-    if (user.role !== Role.SUPER_ADMIN && assignee.departmentId !== task.initiative.departmentId) throw new Error("FORBIDDEN");
-  }
-  await db.task.update({ where: { id: data.taskId }, data: { assigneeId: data.assigneeId || null } });
+  const task = await db.task.findUniqueOrThrow({ where: { id: data.taskId }, select: { initiative: { select: { departmentId: true } } } });
+  const owner = await resolveOwnerSelection(user.organizationId!, data.assigneeId, user.role === Role.SUPER_ADMIN ? null : task.initiative.departmentId);
+  await db.task.update({ where: { id: data.taskId }, data: { assigneeId: owner.ownerId, pendingAssigneeEmail: owner.pendingOwnerEmail } });
   revalidatePath("/tasks");
 }
