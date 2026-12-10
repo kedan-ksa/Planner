@@ -1,7 +1,7 @@
 "use server";
 
 import type { StrategyFormState } from "@/app/actions/strategy-feedback";
-import { savePendingUserAccess, syncCorporateDirectory, updateUserAccess } from "./actions";
+import { removePendingUserAccess, savePendingUserAccess, syncCorporateDirectory, updateUserAccess } from "./actions";
 
 const messages: Record<string, string> = {
   CURRENT_ADMIN_PROTECTED: "لا يمكنك إيقاف حسابك الحالي أو إزالة صلاحية مدير النظام منه.",
@@ -16,8 +16,19 @@ const messages: Record<string, string> = {
   INVALID_INPUT: "بيانات الصلاحية غير مكتملة أو غير صالحة.",
   DIRECTORY_USER_NOT_FOUND: "الحساب غير موجود في آخر نسخة من دليل Microsoft. أعد مزامنة الدليل.",
   USER_ALREADY_REGISTERED: "دخل هذا المستخدم إلى المنصة. عدّل صلاحياته في جدول المستخدمين المسجلين.",
+  PENDING_OWNER_NOT_FOUND: "لا يوجد تعيين مسبق لهذا البريد، أو أن المستخدم دخل المنصة بالفعل.",
   FORBIDDEN: "لا تملك صلاحية إدارة المستخدمين.",
 };
+
+export async function removePendingUserAccessForm(_previous: StrategyFormState, data: FormData): Promise<StrategyFormState> {
+  try {
+    await removePendingUserAccess(data);
+    return { ok: true, message: "أُزيل الحساب المُعدّ مسبقًا وإسناداته المؤجلة." };
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    return { ok: false, message: messages[code] ?? "تعذرت إزالة الحساب المُعدّ مسبقًا." };
+  }
+}
 
 export async function savePendingUserAccessForm(_previous: StrategyFormState, data: FormData): Promise<StrategyFormState> {
   try {

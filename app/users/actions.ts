@@ -58,6 +58,29 @@ export async function savePendingUserAccess(formData: FormData) {
   revalidatePath("/users");
 }
 
+export async function removePendingUserAccess(formData: FormData) {
+  const actor = await requireAction("manage");
+  if (!actor.organizationId || actor.role !== Role.SUPER_ADMIN) throw new Error("FORBIDDEN");
+  const email = z.email().parse(formData.get("email")).toLowerCase();
+  const organizationId = actor.organizationId;
+  await withDatabaseRetry(() => db.$transaction(async (tx) => {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`);
+    const pending = await tx.pendingUserAccess.findUnique({ where: { organizationId_email: { organizationId, email } } });
+    if (!pending || pending.appliedAt) throw new Error("PENDING_OWNER_NOT_FOUND");
+    const registered = await tx.user.findUnique({ where: { email }, select: { organizationId: true } });
+    if (registered?.organizationId === organizationId) throw new Error("PENDING_OWNER_NOT_FOUND");
+    await tx.strategicAxis.updateMany({ where: { organizationId, pendingOwnerEmail: email }, data: { pendingOwnerEmail: null } });
+    await tx.strategicObjective.updateMany({ where: { axis: { organizationId }, pendingOwnerEmail: email }, data: { pendingOwnerEmail: null } });
+    await tx.initiative.updateMany({ where: { department: { organizationId }, pendingOwnerEmail: email }, data: { pendingOwnerEmail: null } });
+    await tx.kPI.updateMany({ where: { department: { organizationId }, pendingOwnerEmail: email }, data: { pendingOwnerEmail: null } });
+    await tx.task.updateMany({ where: { initiative: { department: { organizationId } }, pendingAssigneeEmail: email }, data: { pendingAssigneeEmail: null } });
+    await tx.pendingUserAccess.delete({ where: { id: pending.id } });
+    await tx.auditLog.create({ data: { userId: actor.id, action: "PENDING_USER_ACCESS_REMOVED", entityType: "PendingUserAccess", entityId: pending.id, oldValue: { email, role: pending.role, departmentId: pending.departmentId }, newValue: Prisma.JsonNull } });
+  }, { timeout: 20000 }));
+  revalidatePath("/users");
+  for (const path of ["/axes", "/objectives", "/initiatives", "/kpis", "/tasks"]) revalidatePath(path);
+}
+
 export async function syncCorporateDirectory() {
   const actor = await requireAction("manage");
   if (!actor.organizationId || actor.role !== Role.SUPER_ADMIN) throw new Error("FORBIDDEN");

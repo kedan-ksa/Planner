@@ -45,17 +45,28 @@ async function provisionMicrosoftUser(user: { id: string; email: string; name?: 
   const pending = firstLogin ? await db.pendingUserAccess.findUnique({ where: { organizationId_email: { organizationId: organization.id, email: user.email.toLowerCase() } } }) : null;
   if (pending && !pending.active) return null;
   const role = superAdminEmails.includes(user.email.toLowerCase()) ? Role.SUPER_ADMIN : firstLogin ? pending?.role ?? Role.DEPARTMENT_MEMBER : current.role;
-  const provisioned = await db.user.update({
-    where: { id: user.id },
-    data: {
-      name: user.name?.trim() || user.email.split("@")[0], email: user.email.toLowerCase(), image: user.image,
-      organizationId: current?.organizationId ?? organization.id, role,
-      ...(firstLogin && pending ? { departmentId: pending.departmentId } : {}),
-    },
-    select: { id: true, role: true, departmentId: true, organizationId: true },
-  });
-  if (firstLogin && pending) await db.pendingUserAccess.update({ where: { id: pending.id }, data: { appliedAt: new Date() } });
-  return provisioned;
+  return db.$transaction(async (tx) => {
+    const provisioned = await tx.user.update({
+      where: { id: user.id },
+      data: {
+        name: user.name?.trim() || user.email.split("@")[0], email: user.email.toLowerCase(), image: user.image,
+        organizationId: current?.organizationId ?? organization.id, role,
+        ...(firstLogin && pending ? { departmentId: pending.departmentId } : {}),
+      },
+      select: { id: true, role: true, departmentId: true, organizationId: true },
+    });
+    if (firstLogin && pending) {
+      const email = user.email.toLowerCase();
+      const owner = { ownerId: user.id, pendingOwnerEmail: null };
+      await tx.strategicAxis.updateMany({ where: { organizationId: organization.id, pendingOwnerEmail: email }, data: owner });
+      await tx.strategicObjective.updateMany({ where: { axis: { organizationId: organization.id }, pendingOwnerEmail: email }, data: { ownerUserId: user.id, pendingOwnerEmail: null } });
+      await tx.initiative.updateMany({ where: { department: { organizationId: organization.id }, pendingOwnerEmail: email }, data: owner });
+      await tx.kPI.updateMany({ where: { department: { organizationId: organization.id }, pendingOwnerEmail: email }, data: owner });
+      await tx.task.updateMany({ where: { initiative: { department: { organizationId: organization.id } }, pendingAssigneeEmail: email }, data: { assigneeId: user.id, pendingAssigneeEmail: null } });
+      await tx.pendingUserAccess.update({ where: { id: pending.id }, data: { appliedAt: new Date() } });
+    }
+    return provisioned;
+  }, { timeout: 20000 });
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({

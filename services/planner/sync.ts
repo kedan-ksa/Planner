@@ -53,7 +53,10 @@ export async function syncPlan(planMappingId: string, planner: PlannerService) {
         const syncedTaskIds = [...taskIdByExternalId.values()];
         await tx.taskAssignment.deleteMany({ where: { taskId: { in: syncedTaskIds }, source: "MICROSOFT_PLANNER" } });
         if (assignments.length) await tx.taskAssignment.createMany({ data: assignments, skipDuplicates: true });
-        for (const taskId of syncedTaskIds) await tx.task.update({ where: { id: taskId }, data: { assigneeId: assignments.find((assignment) => assignment.taskId === taskId && assignment.userId)?.userId ?? null } });
+        for (const taskId of syncedTaskIds) {
+          const linkedUserId = assignments.find((assignment) => assignment.taskId === taskId && assignment.userId)?.userId;
+          if (linkedUserId) await tx.task.updateMany({ where: { id: taskId, pendingAssigneeEmail: null }, data: { assigneeId: linkedUserId } });
+        }
         const mappingRows = tasks.value.map((task) => Prisma.sql`(${crypto.randomUUID()}, ${planMappingId}, ${task.id}, ${taskIdByExternalId.get(task.id) ?? null}, ${task["@odata.etag"] ?? null}, NOW())`);
         await tx.$executeRaw(Prisma.sql`INSERT INTO "PlannerTaskMapping" ("id", "planMappingId", "externalTaskId", "taskId", "etag", "lastSyncedAt") VALUES ${Prisma.join(mappingRows)} ON CONFLICT ("planMappingId", "externalTaskId") DO UPDATE SET "taskId" = EXCLUDED."taskId", "etag" = EXCLUDED."etag", "lastSyncedAt" = NOW()`);
       }

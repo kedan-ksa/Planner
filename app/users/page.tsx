@@ -5,7 +5,11 @@ import { StrategyForm } from "@/components/strategy-form";
 import { AdministrationSectionFields } from "@/components/administration-section-fields";
 import { db } from "@/lib/db";
 import { requireAction } from "@/lib/authz";
-import { savePendingUserAccessForm, syncCorporateDirectoryForm, updateUserAccessForm } from "./feedback";
+import { removePendingUserAccessForm, savePendingUserAccessForm, syncCorporateDirectoryForm, updateUserAccessForm } from "./feedback";
+
+function RemovePendingButton({ email }: { email: string }) {
+  return <StrategyForm action={removePendingUserAccessForm} className="mt-2"><input type="hidden" name="email" value={email}/><button className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">إزالة الحساب المُعدّ مسبقًا</button></StrategyForm>;
+}
 
 const directorySnapshot = z.object({ domain: z.string(), syncedAt: z.string(), people: z.array(z.object({ microsoftId: z.string(), name: z.string(), email: z.string(), userPrincipalName: z.string().nullable() })) });
 
@@ -70,7 +74,7 @@ export default async function UsersPage() {
           <h2 className="font-bold">إضافة مستخدم قبل تسجيل دخوله</h2>
           <p className="mt-1 text-sm text-slate-500">أدخل بريده التابع للشركة، واختر الإدارة ثم القسم إن وجد والصلاحية. لا يُنشأ حساب Microsoft من هنا، ويظهر اسمه الرسمي عند أول دخول.</p>
           <div className="mt-4"><PendingAccessForm departments={departments} manual /></div>
-          {pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).length > 0 && <div className="mt-5 border-t pt-4"><h3 className="mb-3 font-semibold">حسابات أُعدّت مسبقًا خارج آخر مزامنة</h3><div className="space-y-4">{pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).map((entry) => <div key={entry.id} className="rounded-lg border p-3"><p className="mb-2 text-sm"><strong>{entry.displayName ?? "مستخدم جديد"}</strong> · <span dir="ltr">{entry.email}</span></p><PendingAccessForm email={entry.email} current={entry} departments={departments} manual /></div>)}</div></div>}
+          {pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).length > 0 && <div className="mt-5 border-t pt-4"><h3 className="mb-3 font-semibold">حسابات أُعدّت مسبقًا خارج آخر مزامنة</h3><div className="space-y-4">{pendingAccess.filter((entry) => !registeredEmails.has(entry.email) && !snapshot?.people.some((person) => person.email.toLowerCase() === entry.email)).map((entry) => <div key={entry.id} className="rounded-lg border p-3"><p className="mb-2 text-sm"><strong>{entry.displayName ?? "مستخدم جديد"}</strong> · <span dir="ltr">{entry.email}</span></p><PendingAccessForm email={entry.email} current={entry} departments={departments} manual /><RemovePendingButton email={entry.email}/></div>)}</div></div>}
         </section>
 
         <section className="card mt-6 p-5">
@@ -78,7 +82,7 @@ export default async function UsersPage() {
             <StrategyForm action={syncCorporateDirectoryForm}><button className="rounded-lg bg-[var(--brand)] px-4 py-2 font-bold text-white">مزامنة حسابات الشركة الآن</button></StrategyForm>
           </div>
           {snapshot ? <><p className="mt-3 text-sm text-slate-500">آخر مزامنة: {new Date(snapshot.syncedAt).toLocaleString("ar-SA", { timeZone: "Asia/Riyadh" })} · {snapshot.people.length} حسابًا · {snapshot.people.filter((person) => registeredEmails.has(person.email)).length} دخلوا المنصة</p>
-            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[1000px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th><th className="p-3 text-right">التعيين قبل الدخول</th></tr></thead><tbody>{snapshot.people.map((person) => { const pending = pendingByEmail.get(person.email.toLowerCase()); const registered = registeredEmails.has(person.email.toLowerCase()); return <tr key={person.microsoftId} className="border-t align-top"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registered ? "مسجل" : "لم يسجل الدخول بعد"}</td><td className="p-3">{registered ? <span className="text-slate-500">عدّل من جدول المستخدمين أدناه</span> : <PendingAccessForm email={person.email} microsoftId={person.microsoftId} displayName={person.name} current={pending} departments={departments} />}</td></tr>; })}</tbody></table></div>
+            <div className="mt-4 max-h-[560px] overflow-auto rounded-lg border"><table className="w-full min-w-[1000px] text-sm"><thead className="sticky top-0 bg-slate-50"><tr><th className="p-3 text-right">الاسم في Microsoft</th><th className="p-3 text-right">البريد</th><th className="p-3 text-right">حساب المنصة</th><th className="p-3 text-right">التعيين قبل الدخول</th></tr></thead><tbody>{snapshot.people.map((person) => { const pending = pendingByEmail.get(person.email.toLowerCase()); const registered = registeredEmails.has(person.email.toLowerCase()); return <tr key={person.microsoftId} className="border-t align-top"><td className="p-3">{person.name}</td><td className="p-3" dir="ltr">{person.email}</td><td className="p-3">{registered ? "مسجل" : "لم يسجل الدخول بعد"}</td><td className="p-3">{registered ? <span className="text-slate-500">عدّل من جدول المستخدمين أدناه</span> : <><PendingAccessForm email={person.email} microsoftId={person.microsoftId} displayName={person.name} current={pending} departments={departments} />{pending && <RemovePendingButton email={person.email}/>}</>}</td></tr>; })}</tbody></table></div>
           </> : <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">لم تُزامن حسابات Microsoft بعد. استخدم الزر أعلاه بحساب مدير نظام متصل بـ Microsoft 365.</p>}
         </section>
 

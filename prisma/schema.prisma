@@ -135,6 +135,7 @@ model Organization {
   platformName      String             @default("منصة كدان للأداء والمبادرات الاستراتيجية")
   logoUrl           String?
   hiddenModules     String[]           @default([])
+  dashboardConfig   Json               @default("{}")
   departments       Department[]
   users             User[]
   pendingUserAccess PendingUserAccess[]
@@ -266,6 +267,7 @@ model StrategicAxis {
   id             String               @id @default(cuid())
   organizationId String
   ownerId        String?
+  pendingOwnerEmail String?
   title          String
   description    String?
   weight         Decimal              @db.Decimal(5, 2)
@@ -288,6 +290,7 @@ model StrategicObjective {
   axisId       String
   departmentId String?
   ownerUserId  String?
+  pendingOwnerEmail String?
   title        String
   weight       Decimal       @db.Decimal(5, 2)
   startDate    DateTime
@@ -312,6 +315,7 @@ model Initiative {
   objectiveId  String
   departmentId String
   ownerId      String?
+  pendingOwnerEmail String?
   title        String
   description  String?
   startDate    DateTime
@@ -342,6 +346,7 @@ model Task {
   title           String
   description     String?
   assigneeId      String?
+  pendingAssigneeEmail String?
   dueDate         DateTime?
   percentComplete Int                @default(0)
   status          WorkStatus         @default(NOT_STARTED)
@@ -416,6 +421,7 @@ model KPI {
   initiativeId      String?
   departmentId      String
   ownerId           String?
+  pendingOwnerEmail String?
   type              KpiType
   direction         KpiDirection
   baseline          Decimal?            @db.Decimal(18, 4)
